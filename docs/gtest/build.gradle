@@ -1,0 +1,1 @@
+tasks.register("hello") { doLast { println "HELLO-FROM-GRADLE" } }

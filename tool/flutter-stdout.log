@@ -1,0 +1,9 @@
+Flutter assets will be downloaded from https://storage.flutter-io.cn. Make sure you trust this source!
+[{"event":"daemon.connected","params":{"version":"0.6.1","pid":44884}}]
+[{"event":"app.start","params":{"appId":"f536df3b-44a2-4c59-b113-2c8ac7bdd8f8","deviceId":"emulator-5554","directory":"D:\\FrontEnd\\Program\\flutter\\app","supportsRestart":true,"launchMode":"run","mode":"debug"}}]
+Launching lib\main.dart on sdk gphone64 x86 64 in debug mode...
+[{"event":"app.progress","params":{"appId":"f536df3b-44a2-4c59-b113-2c8ac7bdd8f8","id":"0","progressId":null,"message":"Running Gradle task 'assembleDebug'...","finished":false}}]
+[{"event":"app.progress","params":{"appId":"f536df3b-44a2-4c59-b113-2c8ac7bdd8f8","id":"0","progressId":null,"finished":true}}]
+Error: Gradle task assembleDebug failed with exit code 1
+[{"event":"app.stop","params":{"appId":"f536df3b-44a2-4c59-b113-2c8ac7bdd8f8"}}]
+App failed to start

@@ -1,0 +1,7 @@
+gradle.buildFinished { r ->
+  def f = new File('D:/FrontEnd/Program/flutter/tool/gresult.txt')
+  f.withWriter('UTF-8') { w ->
+    if (r.failure) { w << "FAILED\n" << r.failure.toString() << "\n" << r.failure.stackTrace.join("\n") }
+    else { w << "SUCCESS" }
+  }
+}

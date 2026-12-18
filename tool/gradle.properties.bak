@@ -1,0 +1,28 @@
+# 本机可用内存只有 1–1.5 GB，把 daemon 堆压到 1 GB，避免整机卡死（慢一点可接受）。
+org.gradle.jvmargs=-Xmx1g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8 -Djava.io.tmpdir=D:\\FrontEnd\\Program\\flutter\\.toolchain\\tmp
+# 构建并行度降到 2，减少同时驻留的 worker 进程
+org.gradle.workers.max=2
+org.gradle.parallel=false
+android.useAndroidX=true
+# This newDsl flag was added by the Flutter template
+android.newDsl=false
+# This builtInKotlin flag was added by the Flutter template
+android.builtInKotlin=false
+
+# Gradle 9 默认开启配置缓存，此版本在构建结束的 promo 钩子里会抛
+# IllegalStateException: The settings are not yet available for build，先关掉。
+org.gradle.configuration-cache=false
+
+# Kotlin 编译器跑在 Gradle daemon 进程内，避免另起 Kotlin daemon 去写系统临时目录
+kotlin.compiler.execution.strategy=in-process
+
+kotlin.incremental=false
+android.builder.sdkDownload=false
+
+# 构建用的 JDK 在这里钉死，不依赖系统 JAVA_HOME（本机 JAVA_HOME 指向无效的 D:\JAVA）。
+# AGP 8.x 官方基线是 JDK 17；Android Studio 自带的 JBR 是 Java 25，AGP 不支持，不能用。
+# 优先级高于环境变量，CI 与本机同一套配置。
+org.gradle.java.home=D:/JAVA/JDK/jdk-17
+
+# 跨盘（项目在 D:、Flutter SDK 在 D: 但 watch 会扫到 C: 的 pub cache）时文件监听会让构建秒挂，关掉。
+org.gradle.vfs.watch=false

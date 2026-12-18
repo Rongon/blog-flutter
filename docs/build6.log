@@ -1,0 +1,12 @@
+Initialized native services in: D:\FrontEnd\Program\flutter\.gradle-home-fresh\native
+Initialized jansi services in: D:\FrontEnd\Program\flutter\.gradle-home-fresh\native
+The client will now receive all logging from the daemon (pid: 26184). The daemon log file: D:\FrontEnd\Program\flutter\.gradle-home-fresh\daemon\9.5.0\daemon-26184.out.log
+Starting 2nd build in daemon [uptime: 2 mins 4.665 secs, performance: 100%, GC rate: 0.00/s, heap usage: 0% of 2 GiB, non-heap usage: 10% of 1 GiB]
+Using 16 worker leases.
+Operational build model parameters: {cachingModelBuilding=false, configurationCache=false, configurationCacheDisabledReason=null, configurationCacheParallelLoad=false, configurationCacheParallelStore=false, configureOnDemand=false, invalidateCoupledProjects=false, isolatedProjects=false, modelAsProjectDependency=false, modelBuilding=false, parallelModelBuilding=false, parallelProjectConfiguration=false, parallelProjectExecution=false, resilientModelBuilding=false}
+Now considering [D:\FrontEnd\Program\flutter\app\android] as hierarchies to watch
+Watching the file system is configured to be enabled if available
+File system watching is active
+Starting Build
+Now considering [D:\Flutter\packages\flutter_tools\gradle, D:\FrontEnd\Program\flutter\app\android] as hierarchies to watch
+Watched directory hierarchies: []

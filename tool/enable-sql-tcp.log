@@ -1,0 +1,8 @@
+﻿[02:07:57] enabling TCP protocol
+[02:07:57] enabling every IP entry
+[02:07:57] setting IPAll port 1433
+[02:07:57] restarting service MSSQL$SQLEXPRESS
+[02:08:05] service status: Running
+[02:08:05] listen: TCP    0.0.0.0:1433           0.0.0.0:0              LISTENING       46560
+[02:08:05] listen: TCP    [::]:1433              [::]:0                 LISTENING       46560
+[02:08:05] RESULT: SUCCESS - TCP 1433 is listening
