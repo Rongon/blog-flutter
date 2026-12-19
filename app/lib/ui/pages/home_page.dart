@@ -76,7 +76,6 @@ class HomePage extends ConsumerWidget {
             final top = data.items.take(8).toList(growable: false);
             return Column(
               children: <Widget>[
-                if (data.offline) const OfflineBanner(),
                 for (final post in top) ...<Widget>[
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -84,7 +83,7 @@ class HomePage extends ConsumerWidget {
                       post: post,
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => DetailPage(postId: post.id),
+                          builder: (_) => DetailPage(slug: post.slug),
                         ),
                       ),
                     ),

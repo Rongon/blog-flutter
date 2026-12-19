@@ -1,20 +1,23 @@
 import 'dart:async';
 
 import 'package:blog_demo/data/app_exception.dart';
+import 'package:blog_demo/data/blog_api.dart';
 import 'package:blog_demo/data/post_repository.dart';
+import 'package:blog_demo/models/comment.dart';
 import 'package:blog_demo/models/post.dart';
+import 'package:blog_demo/state/providers.dart';
 import 'package:dio/dio.dart';
 
 PostSummary sampleSummary(
-  int id, {
+  String slug, {
   String title = '示例文章标题',
-  String categorySlug = 'performance',
+  String categorySlug = 'tech',
 }) {
   return PostSummary(
-    id: id,
+    slug: slug,
     title: title,
-    summary: '这是第 $id 篇文章的摘要。',
-    category: Category(name: '性能优化', slug: categorySlug),
+    summary: '这是 $slug 这篇文章的摘要。',
+    category: Category(name: '技术', slug: categorySlug),
     coverUrl: '',
     readingMinutes: 5,
     publishedAt: DateTime.utc(2026, 10, 19),
@@ -22,10 +25,10 @@ PostSummary sampleSummary(
   );
 }
 
-Post samplePost(int id, {String title = '示例文章标题'}) {
-  final base = sampleSummary(id, title: title);
+Post samplePost(String slug, {String title = '示例文章标题'}) {
+  final base = sampleSummary(slug, title: title);
   return Post(
-    id: base.id,
+    slug: base.slug,
     title: base.title,
     summary: base.summary,
     category: base.category,
@@ -38,20 +41,11 @@ Post samplePost(int id, {String title = '示例文章标题'}) {
 }
 
 class FakePostRepository implements PostRepository {
-  FakePostRepository({
-    List<PostSummary>? items,
-    this.failList = false,
-    this.failLike = false,
-  }) : items = items ?? <PostSummary>[sampleSummary(1), sampleSummary(2)];
+  FakePostRepository({List<PostSummary>? items, this.failList = false})
+    : items = items ?? <PostSummary>[sampleSummary('first-screen'), sampleSummary('preload')];
 
   final List<PostSummary> items;
   bool failList;
-  bool failLike;
-
-  /// 不为空时，[like] 会挂起等它完成，用来观察"乐观更新"的那一帧。
-  Completer<int>? likeCompleter;
-  @override
-  bool get isOffline => false;
 
   @override
   Future<PostPage> fetchPosts({
@@ -60,7 +54,6 @@ class FakePostRepository implements PostRepository {
     String? category,
     String? tag,
     String keyword = '',
-    CancelToken? cancelToken,
   }) async {
     if (failList) {
       throw const AppException(AppErrorKind.network, '假装断网');
@@ -72,7 +65,6 @@ class FakePostRepository implements PostRepository {
       pageSize: pageSize,
       hasMore: false,
       totalPages: 1,
-      offline: false,
     );
   }
 
@@ -82,19 +74,132 @@ class FakePostRepository implements PostRepository {
   ];
 
   @override
-  Future<Post> fetchPost(int id, {CancelToken? cancelToken}) async {
-    return samplePost(id);
+  Future<Post> fetchPost(String slug) async {
+    return samplePost(slug);
+  }
+}
+
+/// 内存里的会话存储，替代 flutter_secure_storage（widget test 里没有插件通道）。
+class FakeSessionStore implements SessionStore {
+  AuthSession? saved;
+  int saveCalls = 0;
+  int clearCalls = 0;
+
+  @override
+  Future<AuthSession?> read() async => saved;
+
+  @override
+  Future<void> save(AuthSession session) async {
+    saveCalls++;
+    saved = session;
   }
 
   @override
-  Future<int> like(int id) async {
-    final gate = likeCompleter;
+  Future<void> clear() async {
+    clearCalls++;
+    saved = null;
+  }
+}
+
+/// 假后端：GitHub 登录换 code 与评论增删查，不碰网络。
+class FakeBlogApi extends BlogApi {
+  FakeBlogApi({AuthUser? user})
+    : user =
+          user ??
+          const AuthUser(
+            id: 'u-1',
+            login: 'Rongon',
+            name: '曾泽龙',
+            avatarUrl: '',
+          ),
+      super(dio: Dio());
+
+  final AuthUser user;
+
+  int exchangeCalls = 0;
+  int addCalls = 0;
+  int deleteCalls = 0;
+  int commentsCalls = 0;
+  final List<Comment> stored = <Comment>[];
+  Object? exchangeError;
+  Object? commentsError;
+  Object? addError;
+  Object? deleteError;
+  Object? meError;
+
+  /// 不为空时 addComment 会挂起等它完成，用来观察「乐观更新」的那一帧。
+  Completer<Comment>? addGate;
+
+  @override
+  Future<AuthSession> exchangeCode(String code) async {
+    exchangeCalls++;
+    final error = exchangeError;
+    if (error != null) {
+      throw error;
+    }
+    return AuthSession(token: 'fake-token-$code', user: user);
+  }
+
+  @override
+  Future<AuthUser> me(String token) async {
+    final error = meError;
+    if (error != null) {
+      throw error;
+    }
+    return user;
+  }
+
+  @override
+  Future<List<Comment>> comments(String postSlug) async {
+    commentsCalls++;
+    final error = commentsError;
+    if (error != null) {
+      throw error;
+    }
+    return stored
+        .where((c) => c.postSlug == postSlug)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<Comment> addComment({
+    required String postSlug,
+    required String body,
+    required String clientId,
+    required String token,
+  }) async {
+    addCalls++;
+    final gate = addGate;
     if (gate != null) {
       return gate.future;
     }
-    if (failLike) {
-      throw const AppException(AppErrorKind.network, '假装点赞失败');
+    final error = addError;
+    if (error != null) {
+      throw error;
     }
-    return 11;
+    final saved = Comment(
+      id: 'c-$addCalls',
+      postSlug: postSlug,
+      authorId: user.id,
+      authorName: user.displayName,
+      body: body,
+      createdAt: '2026-12-19T04:00:00.000Z',
+      clientId: clientId,
+    );
+    stored.insert(0, saved);
+    return saved;
+  }
+
+  @override
+  Future<void> deleteComment({
+    required String id,
+    required String token,
+  }) async {
+    deleteCalls++;
+    final error = deleteError;
+    if (error != null) {
+      throw error;
+    }
+    stored.removeWhere((c) => c.id == id);
   }
 }

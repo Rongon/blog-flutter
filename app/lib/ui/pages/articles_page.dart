@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../content/site.dart';
 import '../../data/app_exception.dart';
 import '../../models/post.dart';
 import '../../state/providers.dart';
@@ -11,13 +12,12 @@ import '../widgets/post_card.dart';
 import '../widgets/state_views.dart';
 import 'detail_page.dart';
 
-/// 分类顺序照搬 Web 端：技术 → 旅行 → 行业观察。
+/// 分类顺序照搬 Web 端：技术 → 旅行。
 const List<({String? slug, String name})> _categories =
     <({String? slug, String name})>[
       (slug: null, name: '全部'),
       (slug: 'tech', name: '技术'),
       (slug: 'travel', name: '旅行'),
-      (slug: 'industry', name: '行业观察'),
     ];
 
 /// 文章页：搜索 + 分类 + 标签 + 分页，与 Web 端一致。
@@ -60,7 +60,6 @@ class _ArticlesPageState extends ConsumerState<ArticlesPage> {
     final query = ref.watch(feedQueryProvider);
     final feed = ref.watch(postsProvider);
     final tags = ref.watch(tagsProvider).value ?? const <TagCount>[];
-    final paging = ref.watch(pagingProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -72,7 +71,7 @@ class _ArticlesPageState extends ConsumerState<ArticlesPage> {
             children: <Widget>[
               Text('技术博客', style: text.displaySmall?.copyWith(fontSize: 30)),
               const SizedBox(height: 4),
-              Text('FLUTTER · FLASK · SQL SERVER 演示', style: text.labelSmall),
+              Text(siteSubtitle, style: text.labelSmall),
             ],
           ),
         ),
@@ -178,15 +177,6 @@ class _ArticlesPageState extends ConsumerState<ArticlesPage> {
                           ),
                       ],
                     ),
-                    if (data.offline) const OfflineBanner(),
-                    if (data.notice != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          data.notice!,
-                          style: text.labelSmall?.copyWith(color: c.muted),
-                        ),
-                      ),
                     if (data.items.isEmpty)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 48),
@@ -201,8 +191,9 @@ class _ArticlesPageState extends ConsumerState<ArticlesPage> {
                               post: data.items[i],
                               onTap: () => Navigator.of(context).push(
                                 MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      DetailPage(postId: data.items[i].id),
+                                  builder: (_) => DetailPage(
+                                    slug: data.items[i].slug,
+                                  ),
                                 ),
                               ),
                             ),
@@ -215,7 +206,6 @@ class _ArticlesPageState extends ConsumerState<ArticlesPage> {
                       _Pagination(
                         page: data.page,
                         pageCount: data.pageCount,
-                        busy: paging,
                         onSelect: (page) =>
                             ref.read(postsProvider.notifier).goToPage(page),
                       ),
@@ -236,13 +226,11 @@ class _Pagination extends StatelessWidget {
   const _Pagination({
     required this.page,
     required this.pageCount,
-    required this.busy,
     required this.onSelect,
   });
 
   final int page;
   final int pageCount;
-  final bool busy;
   final ValueChanged<int> onSelect;
 
   @override
@@ -280,17 +268,8 @@ class _Pagination extends StatelessWidget {
               ),
             ),
           ),
-        if (busy)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 1.5),
-            ),
-          ),
         IconButton(
-          onPressed: page < pageCount && !busy ? () => onSelect(page + 1) : null,
+          onPressed: page < pageCount ? () => onSelect(page + 1) : null,
           icon: const Icon(Icons.chevron_right, size: 20),
           tooltip: '下一页',
         ),

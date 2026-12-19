@@ -82,8 +82,8 @@ class ProjectDetailPage extends StatelessWidget {
           Rule(),
           const SizedBox(height: 12),
           Text(
-            '这是同一份内容的第三个端：Web（Vue 3）、Flutter、Flask + SQL Server。'
-            '文章、项目、留言的数据都在自己的库里，不依赖任何第三方服务。',
+            '同一份内容的两个端：Web（Vue 3）与 Flutter。文章随 App 打包，离线也能读；'
+            '登录与评论走同一套 Express + PostgreSQL 接口。',
             style: text.bodySmall?.copyWith(color: c.muted, height: 1.7),
           ),
         ],

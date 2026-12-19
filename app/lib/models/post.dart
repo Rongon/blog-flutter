@@ -21,7 +21,7 @@ class Category {
 
 class PostSummary {
   const PostSummary({
-    required this.id,
+    required this.slug,
     required this.title,
     required this.summary,
     required this.category,
@@ -31,7 +31,8 @@ class PostSummary {
     required this.tags,
   });
 
-  final int id;
+  /// 文章的唯一标识，与 web 端 content/posts 的文件名一致。
+  final String slug;
   final String title;
   final String summary;
   final Category category;
@@ -39,16 +40,16 @@ class PostSummary {
   final int readingMinutes;
   final DateTime publishedAt;
 
-  /// 标签，文章页按它筛选；后端与离线数据都有这个字段。
+  /// 标签，文章页按它筛选。
   final List<String> tags;
 
   factory PostSummary.fromJson(Map<String, dynamic> json) {
-    final id = json['id'];
-    if (id is! int) {
-      throw const FormatException('文章缺少整型 id');
+    final slug = json['slug'];
+    if (slug is! String || slug.isEmpty) {
+      throw const FormatException('文章缺少 slug');
     }
     return PostSummary(
-      id: id,
+      slug: slug,
       title: json['title'] as String? ?? '(无标题)',
       summary: json['summary'] as String? ?? '',
       category: json['category'] is Map<String, dynamic>
@@ -68,7 +69,7 @@ class PostSummary {
 
 class Post extends PostSummary {
   const Post({
-    required super.id,
+    required super.slug,
     required super.title,
     required super.summary,
     required super.category,
@@ -79,7 +80,7 @@ class Post extends PostSummary {
     required this.body,
   });
 
-  /// 正文，段落之间用空行分隔（与后端 CHAR(10)+CHAR(10) 拼接一致）。
+  /// 正文，段落之间用空行分隔。
   final String body;
 
   List<String> get paragraphs => body
@@ -91,7 +92,7 @@ class Post extends PostSummary {
   factory Post.fromJson(Map<String, dynamic> json) {
     final base = PostSummary.fromJson(json);
     return Post(
-      id: base.id,
+      slug: base.slug,
       title: base.title,
       summary: base.summary,
       category: base.category,
@@ -112,7 +113,6 @@ class PostPage {
     required this.pageSize,
     required this.hasMore,
     this.totalPages,
-    this.offline = false,
   });
 
   final List<PostSummary> items;
@@ -121,23 +121,11 @@ class PostPage {
   final int pageSize;
   final bool hasMore;
 
-  /// 总页数由后端给；老接口没给就自己算，页面上的页码要用它。
+  /// 总页数没给就自己算，页面上的页码要用它。
   final int? totalPages;
 
-  /// 这一页数据是不是「断了网、从本地 assets 兜底拿的」。
-  final bool offline;
-
-  int get pageCount => totalPages ?? (total <= 0 ? 1 : (total + pageSize - 1) ~/ pageSize);
-
-  PostPage copyWith({bool? offline}) => PostPage(
-    items: items,
-    total: total,
-    page: page,
-    pageSize: pageSize,
-    hasMore: hasMore,
-    totalPages: pageCount,
-    offline: offline ?? this.offline,
-  );
+  int get pageCount =>
+      totalPages ?? (total <= 0 ? 1 : (total + pageSize - 1) ~/ pageSize);
 
   factory PostPage.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];

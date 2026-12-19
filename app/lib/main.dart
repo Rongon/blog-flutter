@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,8 +11,38 @@ import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await bootstrapApiBase();
-  runApp(const ProviderScope(child: BlogApp()));
+  final container = ProviderContainer();
+  _listenDeepLinks(container);
+  runApp(UncontrolledProviderScope(container: container, child: const BlogApp()));
+}
+
+/// 系统浏览器登录完 GitHub 后会跳回 `nognorapp://auth?code=...`。
+/// 在这里统一接住，把 code 交给 AuthController 换会话。
+void _listenDeepLinks(ProviderContainer container) {
+  if (kIsWeb) {
+    return;
+  }
+  final links = AppLinks();
+
+  void handle(Uri uri) {
+    if (uri.scheme != 'nognorapp' || uri.host != 'auth') {
+      return;
+    }
+    final code = uri.queryParameters['code'];
+    if (code == null || code.isEmpty) {
+      return;
+    }
+    unawaited(container.read(authProvider.notifier).completeLogin(code));
+  }
+
+  links
+      .getInitialLink()
+      .then((uri) {
+        if (uri != null) {
+          handle(uri);
+        }
+      }, onError: (_) {});
+  links.uriLinkStream.listen(handle, onError: (_) {});
 }
 
 class BlogApp extends ConsumerWidget {
@@ -19,7 +53,7 @@ class BlogApp extends ConsumerWidget {
     final mode = ref.watch(themeModeProvider);
 
     return MaterialApp(
-      title: '技术博客',
+      title: 'Rongon\'s Blog',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(Brightness.light),
       darkTheme: buildAppTheme(Brightness.dark),

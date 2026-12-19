@@ -24,8 +24,8 @@ export TMP="$TOOLCHAIN_WIN\\tmp"
 export TEMP="$TMP"
 export TMPDIR="$TMP"
 export GRADLE_USER_HOME="$ROOT_WIN\\.gradle-home"
-export JAVA_HOME="$TOOLCHAIN_WIN\\jdk-17.0.21.1+2"
-export ANDROID_HOME="$TOOLCHAIN_WIN\\android-sdk"
+export JAVA_HOME='D:\JAVA\JDK\jdk-17'
+export ANDROID_HOME='D:\AndroidVirtualDevice'
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_USER_HOME="$TOOLCHAIN_WIN\\android-user\\.android"
 export CI=true
@@ -41,5 +41,5 @@ cd "$ROOT_POSIX/app"
 "$FLUTTER" build apk --release "$@"
 
 mkdir -p "$ROOT_POSIX/dist"
-cp "build/app/outputs/flutter-apk/app-release.apk" "$ROOT_POSIX/dist/blog-demo-release.apk"
-ls -lh "$ROOT_POSIX/dist/blog-demo-release.apk"
+cp "build/app/outputs/flutter-apk/app-release.apk" "$ROOT_POSIX/dist/rongon-blog-release.apk"
+ls -lh "$ROOT_POSIX/dist/rongon-blog-release.apk"

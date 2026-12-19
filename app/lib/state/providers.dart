@@ -1,97 +1,110 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../data/app_exception.dart';
+import '../data/blog_api.dart';
 import '../data/post_repository.dart';
-import '../data/social_api.dart';
 import '../models/comment.dart';
 import '../models/post.dart';
 
-/// 后端地址。`flutter run --dart-define=API_BASE_URL=http://192.168.1.10:5000`
-/// 可以不改代码换后端，默认指向本机。
+/// 后端地址：与 web 同一个域名（EdgeOne Function 的 `/api`）。
+///
+/// `flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8787`
+/// 可以在本地调试/预览时换后端。
 const String apiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://127.0.0.1:5000',
+  defaultValue: 'https://www.nognor.com',
 );
 
-/// 运行时可改的后端地址（「我的 → 服务端地址」）。优先级高于编译期默认值。
-///
-/// 为什么需要它：手机上的 `127.0.0.1` 指的是**手机自己**，不是跑后端的电脑。
-/// 面试时手机连的是电脑的局域网 IP（如 `http://192.168.3.11:5000`），
-/// 换个 Wi-Fi 地址就变了，所以留一个不改代码就能改的口子。
-class ApiEndpoint {
-  static String current = apiBaseUrl;
-}
+/// GitHub 登录完成后系统浏览器跳回 App 的地址，必须与后端白名单一致。
+const String githubRedirectUri = 'nognorapp://auth';
 
 const int pageSize = 8;
 
 final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
-      baseUrl: ApiEndpoint.current,
-      // 超时给得短：后端没开时要尽快回落本地数据，而不是让用户盯着转圈。
-      connectTimeout: const Duration(seconds: 3),
-      receiveTimeout: const Duration(seconds: 5),
+      baseUrl: apiBaseUrl.replaceFirst(RegExp(r'/+$'), ''),
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 12),
       responseType: ResponseType.json,
       headers: <String, String>{'Accept': 'application/json'},
-    ),
-  );
-  // 每次请求前重写 baseUrl：地址在运行时还能被改（见 ApiEndpoint）。
-  dio.interceptors.add(
-    InterceptorsWrapper(
-      onRequest: (RequestOptions options, RequestInterceptorHandler handler) {
-        options.baseUrl = ApiEndpoint.current;
-        handler.next(options);
-      },
     ),
   );
   ref.onDispose(() => dio.close(force: true));
   return dio;
 });
 
-final localRepositoryProvider = Provider<LocalPostRepository>(
+/// 文章只读打包资源，不走网络。
+final repositoryProvider = Provider<PostRepository>(
   (ref) => LocalPostRepository(),
 );
 
-final repositoryProvider = Provider<PostRepository>(
-  (ref) => PostRepositoryImpl(
-    dio: ref.watch(dioProvider),
-    local: ref.watch(localRepositoryProvider),
-  ),
+final blogApiProvider = Provider<BlogApi>(
+  (ref) => BlogApi(dio: ref.watch(dioProvider)),
 );
 
-final socialApiProvider = Provider<SocialApi>(
-  (ref) => SocialApi(dio: ref.watch(dioProvider)),
+/// 登录会话存哪。
+///
+/// 抽成接口是为了测试能换内存实现——widget test 里没有系统安全存储插件。
+abstract interface class SessionStore {
+  Future<AuthSession?> read();
+  Future<void> save(AuthSession session);
+  Future<void> clear();
+}
+
+/// token + 用户信息放系统安全存储（Android Keystore / Keychain）。
+class SecureSessionStore implements SessionStore {
+  const SecureSessionStore([
+    this._storage = const FlutterSecureStorage(),
+  ]);
+
+  final FlutterSecureStorage _storage;
+
+  static const _sessionKey = 'nognor.session';
+
+  @override
+  Future<AuthSession?> read() async {
+    final raw = await _storage.read(key: _sessionKey);
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+      return AuthSession.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> save(AuthSession session) =>
+      _storage.write(key: _sessionKey, value: jsonEncode(session.toJson()));
+
+  @override
+  Future<void> clear() => _storage.delete(key: _sessionKey);
+}
+
+final sessionStoreProvider = Provider<SessionStore>(
+  (ref) => const SecureSessionStore(),
 );
 
-/// 本地存储：只放三样东西——token、昵称、深浅色偏好。
+/// 本地偏好：只放深浅色。登录态不放这里（见 [SessionStore]）。
 class LocalStore {
-  static const _tokenKey = 'auth.token';
-  static const _nicknameKey = 'auth.nickname';
   static const _themeKey = 'ui.theme_mode';
-  static const _apiKey = 'api.base';
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
-
-  Future<String?> readToken() async => (await _prefs).getString(_tokenKey);
-  Future<String?> readApiBase() async => (await _prefs).getString(_apiKey);
-  Future<void> writeApiBase(String base) async =>
-      (await _prefs).setString(_apiKey, base);
-  Future<String?> readNickname() async =>
-      (await _prefs).getString(_nicknameKey);
-
-  Future<void> saveSession(String token, String nickname) async {
-    final prefs = await _prefs;
-    await prefs.setString(_tokenKey, token);
-    await prefs.setString(_nicknameKey, nickname);
-  }
-
-  Future<void> clearSession() async {
-    final prefs = await _prefs;
-    await prefs.remove(_tokenKey);
-    await prefs.remove(_nicknameKey);
-  }
 
   Future<String?> readThemeMode() async => (await _prefs).getString(_themeKey);
   Future<void> saveThemeMode(String value) async =>
@@ -101,7 +114,7 @@ class LocalStore {
 final localStoreProvider = Provider<LocalStore>((ref) => LocalStore());
 
 // ---------------------------------------------------------------- 列表筛选
-/// 列表的筛选条件。与"数据"分开，是为了让改分类/改标签/改关键字只触发一次请求。
+/// 列表的筛选条件。与"数据"分开，是为了让改分类/改标签/改关键字只触发一次查询。
 class FeedQuery {
   const FeedQuery({this.category, this.tag, this.keyword = ''});
 
@@ -165,35 +178,22 @@ class PostFeed {
     required this.total,
     required this.page,
     required this.pageCount,
-    required this.offline,
-    this.notice,
   });
 
   final List<PostSummary> items;
   final int total;
   final int page;
   final int pageCount;
-  final bool offline;
-
-  /// 非致命提示，例如"翻页失败，已保留当前内容"。
-  final String? notice;
 }
 
 class PostsController extends AsyncNotifier<PostFeed> {
-  CancelToken? _token;
-
   @override
   Future<PostFeed> build() async {
     final query = ref.watch(feedQueryProvider);
-    // 关键点：每次筛选条件变化都取消上一个请求，避免旧响应覆盖新结果。
-    _token?.cancel();
-    final token = CancelToken();
-    _token = token;
-    ref.onDispose(() => token.cancel());
-    return _fetch(1, query, token);
+    return _fetch(1, query);
   }
 
-  Future<PostFeed> _fetch(int page, FeedQuery query, CancelToken token) async {
+  Future<PostFeed> _fetch(int page, FeedQuery query) async {
     final repository = ref.read(repositoryProvider);
     final result = await repository.fetchPosts(
       page: page,
@@ -201,14 +201,12 @@ class PostsController extends AsyncNotifier<PostFeed> {
       category: query.category,
       tag: query.tag,
       keyword: query.keyword,
-      cancelToken: token,
     );
     return PostFeed(
       items: result.items,
       total: result.total,
       page: result.page,
       pageCount: result.pageCount,
-      offline: result.offline,
     );
   }
 
@@ -217,31 +215,17 @@ class PostsController extends AsyncNotifier<PostFeed> {
     await future;
   }
 
-  /// 翻页。失败时保留当前页内容，只挂一条提示（不让用户看到空白页）。
+  /// 翻页只换列表数据，不清空当前页（否则会闪一屏骨架）。
   Future<void> goToPage(int page) async {
     final current = state.value;
-    if (current == null || page < 1 || page > current.pageCount || page == current.page) {
+    if (current == null ||
+        page < 1 ||
+        page > current.pageCount ||
+        page == current.page) {
       return;
     }
     final query = ref.read(feedQueryProvider);
-    final token = _token ?? CancelToken();
-    ref.read(pagingProvider.notifier).set(true);
-    try {
-      state = AsyncData(await _fetch(page, query, token));
-    } catch (error) {
-      state = AsyncData(
-        PostFeed(
-          items: current.items,
-          total: current.total,
-          page: current.page,
-          pageCount: current.pageCount,
-          offline: current.offline,
-          notice: '翻页失败，已保留当前内容',
-        ),
-      );
-    } finally {
-      ref.read(pagingProvider.notifier).set(false);
-    }
+    state = AsyncData(await _fetch(page, query));
   }
 }
 
@@ -249,44 +233,27 @@ final postsProvider = AsyncNotifierProvider<PostsController, PostFeed>(
   PostsController.new,
 );
 
-/// 翻页中的标记：翻页时不清空列表（清空会闪一屏骨架），只在页码条上转个圈。
-class PagingController extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void set(bool value) => state = value;
-}
-
-final pagingProvider = NotifierProvider<PagingController, bool>(
-  PagingController.new,
-);
-
-final postDetailProvider = FutureProvider.family<Post, int>((ref, id) async {
-  final token = CancelToken();
-  // 离开详情页时取消在途请求：这就是"切走就不该再占用连接"的实现。
-  ref.onDispose(() => token.cancel());
+final postDetailProvider = FutureProvider.family<Post, String>((ref, slug) {
   final repository = ref.watch(repositoryProvider);
-  return repository.fetchPost(id, cancelToken: token);
+  return repository.fetchPost(slug);
 });
 
 // ---------------------------------------------------------------- 标签
-/// 标签列表：优先用后端的（带文章数），后端不可达时退回本地兜底数据现算。
 final tagsProvider = FutureProvider<List<TagCount>>((ref) async {
-  try {
-    return await ref.watch(socialApiProvider).tags();
-  } catch (_) {
-    return ref.watch(localRepositoryProvider).tags();
-  }
+  return ref.watch(repositoryProvider).tags();
 });
 
 // ---------------------------------------------------------------- 登录态
 class AuthState {
-  const AuthState({this.user, this.token});
+  const AuthState({this.user, this.token, this.error});
 
-  const AuthState.loggedOut() : user = null, token = null;
+  const AuthState.loggedOut() : user = null, token = null, error = null;
 
   final AuthUser? user;
   final String? token;
+
+  /// 最近一次登录失败的原因，展示在「我的」页；登录成功后清空。
+  final String? error;
 
   bool get isLoggedIn => user != null && token != null;
 }
@@ -294,103 +261,177 @@ class AuthState {
 class AuthController extends AsyncNotifier<AuthState> {
   @override
   Future<AuthState> build() async {
-    final store = ref.watch(localStoreProvider);
-    final token = await store.readToken();
-    final nickname = await store.readNickname();
-    if (token == null || nickname == null) {
+    final store = ref.watch(sessionStoreProvider);
+    final saved = await store.read();
+    if (saved == null) {
       return const AuthState.loggedOut();
     }
-    // 先信任本地 token 让界面立刻可用，再用 /api/auth/me 校验一次；
-    // 校验失败（含过期、网络断了）都不踢人——断网时凭本地状态也能看「我的」页，
-    // 真正写留言时后端会返回 401，那时候再提示重新登录。
-    return AuthState(token: token, user: AuthUser(id: 0, nickname: nickname));
+    // 先信任本地会话让界面立刻可用，再向 /auth/me 校验一次：
+    // 只有服务端明确说 401（过期/用户已删）才清；网络不通不踢人，
+    // 真正写评论时后端若返回 401，评论控制器会再触发一次登录失效处理。
+    unawaited(_verify(saved));
+    return AuthState(token: saved.token, user: saved.user);
   }
 
-  Future<AuthState> _signIn(Future<AuthSession> Function() action) async {
-    final session = await action();
-    await ref.read(localStoreProvider).saveSession(
-          session.token,
-          session.user.nickname,
-        );
-    final next = AuthState(token: session.token, user: session.user);
-    state = AsyncData(next);
-    return next;
-  }
-
-  Future<void> login(String nickname, String password) async {
-    await _signIn(
-      () => ref.read(socialApiProvider).login(
-            nickname: nickname,
-            password: password,
-          ),
-    );
-  }
-
-  Future<void> register(String nickname, String password) async {
-    await _signIn(
-      () => ref.read(socialApiProvider).register(
-            nickname: nickname,
-            password: password,
-          ),
-    );
-  }
-
-  Future<void> logout() async {
-    final token = state.value?.token;
-    if (token != null) {
-      await ref.read(socialApiProvider).logout(token);
+  Future<void> _verify(AuthSession saved) async {
+    try {
+      final user = await ref.read(blogApiProvider).me(saved.token);
+      final next = AuthSession(token: saved.token, user: user);
+      await ref.read(sessionStoreProvider).save(next);
+      if (ref.mounted) {
+        state = AsyncData(AuthState(token: next.token, user: next.user));
+      }
+    } on AppException catch (e) {
+      if (e.kind == AppErrorKind.unauthorized) {
+        await _forget();
+      }
+    } catch (_) {
+      // 网络抖动：保留本地登录态。
     }
-    await ref.read(localStoreProvider).clearSession();
-    state = const AsyncData(AuthState.loggedOut());
   }
 
-  /// 后端说 token 失效时调用：只清本地，不请求后端。
-  Future<void> forget() async {
-    await ref.read(localStoreProvider).clearSession();
-    state = const AsyncData(AuthState.loggedOut());
+  Future<void> _forget() async {
+    await ref.read(sessionStoreProvider).clear();
+    if (ref.mounted) {
+      state = const AsyncData(AuthState.loggedOut());
+    }
   }
+
+  /// 打开系统浏览器去 GitHub 登录；登录完成后浏览器会跳回 `nognorapp://auth`。
+  Future<bool> beginGithubLogin() async {
+    final uri = Uri.parse(
+      '$apiBaseUrl/api/auth/github/login',
+    ).replace(queryParameters: <String, String>{'redirect_uri': githubRedirectUri});
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  /// 深链拿到的 code 换会话。
+  Future<void> completeLogin(String code) async {
+    final current = state.value ?? const AuthState.loggedOut();
+    try {
+      final session = await ref.read(blogApiProvider).exchangeCode(code);
+      await ref.read(sessionStoreProvider).save(session);
+      if (ref.mounted) {
+        state = AsyncData(
+          AuthState(token: session.token, user: session.user),
+        );
+      }
+    } on AppException catch (e) {
+      if (ref.mounted) {
+        state = AsyncData(
+          AuthState(user: current.user, token: current.token, error: e.userMessage),
+        );
+      }
+    } catch (_) {
+      if (ref.mounted) {
+        state = AsyncData(
+          AuthState(user: current.user, token: current.token, error: '登录失败了，请再试一次。'),
+        );
+      }
+    }
+  }
+
+  Future<void> logout() => _forget();
 }
 
 final authProvider = AsyncNotifierProvider<AuthController, AuthState>(
   AuthController.new,
 );
 
-/// 便捷读取：未登录时返回 null。
+/// 便捷读取：未登录时返回 loggedOut。
 AuthState authStateOf(WidgetRef ref) =>
     ref.watch(authProvider).value ?? const AuthState.loggedOut();
 
-// ---------------------------------------------------------------- 留言
-final commentsProvider = FutureProvider.family<List<Comment>, int>((
-  ref,
-  postId,
-) {
-  return ref.watch(socialApiProvider).comments(postId);
-});
+// ---------------------------------------------------------------- 评论
+/// 一篇的评论列表 + 乐观增删。
+///
+/// 增：先把临时评论（pending）上屏，服务端确认后替换成真 id；
+/// 失败就把它撤掉并把错误抛回给 UI 恢复草稿。
+class CommentsController extends AsyncNotifier<List<Comment>> {
+  CommentsController(this.postSlug);
 
-class CommentComposer {
-  const CommentComposer(this.ref);
+  final String postSlug;
 
-  final Ref ref;
+  @override
+  Future<List<Comment>> build() {
+    return ref.read(blogApiProvider).comments(postSlug);
+  }
 
-  /// 发表留言：成功后让这一篇的留言列表重新拉一次。
-  Future<void> submit({required int postId, required String content}) async {
-    final auth = ref.read(authProvider).value;
-    final token = auth?.token;
+  List<Comment> get _list => state.value ?? const <Comment>[];
+
+  Future<void> add(String body) async {
+    final auth = ref.read(authProvider).value ?? const AuthState.loggedOut();
+    final token = auth.token;
+    final user = auth.user;
+    if (token == null || user == null) {
+      throw StateError('未登录');
+    }
+    final trimmed = body.trim();
+    final clientId = _newClientId();
+    final optimistic = Comment(
+      id: 'tmp-$clientId',
+      postSlug: postSlug,
+      authorId: user.id,
+      authorName: user.displayName,
+      body: trimmed,
+      createdAt: DateTime.now().toUtc().toIso8601String(),
+      clientId: clientId,
+      pending: true,
+    );
+    state = AsyncData(<Comment>[optimistic, ..._list]);
+    try {
+      final saved = await ref.read(blogApiProvider).addComment(
+        postSlug: postSlug,
+        body: trimmed,
+        clientId: clientId,
+        token: token,
+      );
+      final rest = _list.where((c) => c.id != optimistic.id);
+      state = AsyncData(<Comment>[saved, ...rest]);
+    } catch (e) {
+      final rest = _list.where((c) => c.id != optimistic.id);
+      state = AsyncData(rest.toList(growable: false));
+      _expireIfUnauthorized(e);
+      rethrow;
+    }
+  }
+
+  Future<void> remove(Comment target) async {
+    final auth = ref.read(authProvider).value ?? const AuthState.loggedOut();
+    final token = auth.token;
     if (token == null) {
       throw StateError('未登录');
     }
-    await ref.read(socialApiProvider).addComment(
-          postId: postId,
-          content: content,
-          token: token,
-        );
-    ref.invalidate(commentsProvider(postId));
+    final before = _list;
+    state = AsyncData(
+      before.where((c) => c.id != target.id).toList(growable: false),
+    );
+    try {
+      await ref.read(blogApiProvider).deleteComment(id: target.id, token: token);
+    } catch (e) {
+      state = AsyncData(before);
+      _expireIfUnauthorized(e);
+      rethrow;
+    }
+  }
+
+  void _expireIfUnauthorized(Object error) {
+    if (error is AppException && error.kind == AppErrorKind.unauthorized) {
+      unawaited(ref.read(authProvider.notifier).logout());
+    }
+  }
+
+  static String _newClientId() {
+    final now = DateTime.now().microsecondsSinceEpoch;
+    final random = Random().nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
+    return 'app-$now-$random';
   }
 }
 
-final commentComposerProvider = Provider<CommentComposer>(
-  (ref) => CommentComposer(ref),
-);
+final commentsProvider =
+    AsyncNotifierProvider.family<CommentsController, List<Comment>, String>(
+      CommentsController.new,
+    );
 
 // ---------------------------------------------------------------- 深浅色
 /// 深浅色。Web 端是「浅色模式」按钮，这里做成三态循环，默认跟随系统。
@@ -447,12 +488,4 @@ class SelectedTabController extends Notifier<int> {
   int build() => 0;
 
   void select(int index) => state = index;
-}
-
-/// 启动时把上次保存的后端地址读回来，再 runApp。
-Future<void> bootstrapApiBase() async {
-  final saved = await LocalStore().readApiBase();
-  if (saved != null && saved.trim().isNotEmpty) {
-    ApiEndpoint.current = saved.trim();
-  }
 }

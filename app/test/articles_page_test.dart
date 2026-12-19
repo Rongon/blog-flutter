@@ -26,8 +26,8 @@ void main() {
   testWidgets('文章页能渲染出文章标题与分类', (tester) async {
     final repo = FakePostRepository(
       items: <PostSummary>[
-        sampleSummary(1, title: '一条 preload 值多少毫秒'),
-        sampleSummary(2, title: '一次部署到底改了什么'),
+        sampleSummary('preload', title: '一条 preload 值多少毫秒'),
+        sampleSummary('one-deploy', title: '一次部署到底改了什么'),
       ],
     );
 
@@ -37,13 +37,15 @@ void main() {
     expect(find.text('一条 preload 值多少毫秒'), findsOneWidget);
     expect(find.text('一次部署到底改了什么'), findsOneWidget);
     expect(find.text('技术博客'), findsOneWidget);
-    // 分类顺序照搬 Web 端
-    for (final name in <String>['全部', '技术', '旅行', '行业观察']) {
-      expect(find.text(name), findsOneWidget);
+    expect(find.text('FLUTTER · VUE 3 · EXPRESS · POSTGRESQL'), findsOneWidget);
+    // 分类与 web 端一致：技术 → 旅行（不再有已删掉的「行业观察」）
+    for (final name in <String>['全部', '技术', '旅行']) {
+      expect(find.widgetWithText(ChoiceChip, name), findsOneWidget);
     }
+    expect(find.text('行业观察'), findsNothing);
   });
 
-  testWidgets('不显示点赞与浏览（演示库没有真实互动）', (tester) async {
+  testWidgets('不显示点赞与浏览（没有真实互动数据）', (tester) async {
     final repo = FakePostRepository();
 
     await tester.pumpWidget(_app(const ArticlesPage(), repo));
@@ -62,7 +64,7 @@ void main() {
     expect(find.textContaining('没有匹配的文章'), findsOneWidget);
   });
 
-  testWidgets('请求失败时展示可重试的错误视图', (tester) async {
+  testWidgets('文章读取失败时展示可重试的错误视图', (tester) async {
     final repo = FakePostRepository(failList: true);
 
     await tester.pumpWidget(_app(const ArticlesPage(), repo));

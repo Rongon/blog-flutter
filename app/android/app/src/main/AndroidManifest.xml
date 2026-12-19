@@ -1,10 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 演示用后端走 http（本机/局域网），正式项目必须是 https。
-         不加 usesCleartextTraffic 的话，Android 9+ 会直接拒绝明文请求，
-         表现就是"永远离线"。 -->
+    <!-- 线上后端是 https（nognor.com/api）；本地调试走 http（10.0.2.2/局域网），
+         不加 usesCleartextTraffic 的话，Android 9+ 会拒绝明文请求。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="技术博客"
+        android:label="Rongon's Blog"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="true">
@@ -28,6 +27,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- GitHub 登录完成后系统浏览器跳回 App：nognorapp://auth?code=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="nognorapp" android:host="auth"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

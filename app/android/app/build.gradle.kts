@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.blog_demo"
+    namespace = "com.rongon.blog"
     compileSdk = flutter.compileSdkVersion
     // 这个 demo 没有原生代码（依赖都是纯 Dart 插件），不需要 NDK。
     // 保留模板里的 flutter.ndkVersion 会让 AGP 去校验 NDK 28.x，没装就报错。
@@ -18,8 +18,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.blog_demo"
+        applicationId = "com.rongon.blog"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

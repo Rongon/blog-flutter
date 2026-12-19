@@ -38,6 +38,9 @@ dependencies:
   dio: ^5.11.1
   flutter_riverpod: ^3.5.0
   shared_preferences: ^2.5.6
+  url_launcher: ^6.3.3
+  app_links: ^7.2.2
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:
@@ -106,3 +109,5 @@ flutter:
 # demo 只需要一个能存 token 的键值对，钉回 2.4.x 的纯 Kotlin 实现即可。
 dependency_overrides:
   shared_preferences_android: 2.4.9
+  # path_provider_android 2.3+ 改用 JNI（要求 NDK 28 + CMake）；2.2.23 是最后一个纯 Kotlin 实现。
+  path_provider_android: 2.2.23

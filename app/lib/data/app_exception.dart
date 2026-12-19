@@ -9,6 +9,7 @@ enum AppErrorKind {
   timeout,
   server,
   notFound,
+  unauthorized,
   cancelled,
   decode,
   unknown,
@@ -22,18 +23,23 @@ class AppException implements Exception {
   final int? statusCode;
 
   /// 只有可重试的错误才给用户「重试」按钮；
-  /// 已取消的请求和 404 重试也没用。
+  /// 已取消、404、401 重试也没用。
   bool get canRetry =>
-      kind != AppErrorKind.cancelled && kind != AppErrorKind.notFound;
+      kind != AppErrorKind.cancelled &&
+      kind != AppErrorKind.notFound &&
+      kind != AppErrorKind.unauthorized;
 
+  /// 给用户看的话：后端已经返回了中文 message 时优先用它。
   String get userMessage => switch (kind) {
-    AppErrorKind.network => '网络不可用，已切换到离线数据',
-    AppErrorKind.timeout => '请求超时，已切换到离线数据',
-    AppErrorKind.server => '服务端出错（${statusCode ?? 500}），已切换到离线数据',
-    AppErrorKind.notFound => '这篇文章不存在或已被删除',
+    AppErrorKind.network => '网络不可用，稍后再试',
+    AppErrorKind.timeout => '请求超时，稍后再试',
+    AppErrorKind.server => '服务端出错（${statusCode ?? 500}），稍后再试',
+    AppErrorKind.notFound => '内容不存在或已被删除',
+    AppErrorKind.unauthorized =>
+      message.isEmpty ? '登录状态过期了，重新登录一下。' : message,
     AppErrorKind.cancelled => '请求已取消',
-    AppErrorKind.decode => '返回的数据格式不对',
-    AppErrorKind.unknown => '出了点问题',
+    AppErrorKind.decode => message.isEmpty ? '返回的数据格式不对' : message,
+    AppErrorKind.unknown => message.isEmpty ? '出了点问题' : message,
   };
 
   factory AppException.fromDio(DioException e) {
@@ -49,11 +55,7 @@ class AppException implements Exception {
         return AppException(AppErrorKind.network, '连接失败：${e.message ?? ''}');
       case DioExceptionType.badResponse:
         final status = e.response?.statusCode ?? 0;
-        final data = e.response?.data;
-        final serverMessage = data is Map<String, dynamic>
-            ? data['error'] as String?
-            : null;
-        return AppException.fromStatus(status, serverMessage);
+        return AppException.fromStatus(status, _serverMessage(e.response?.data));
       case DioExceptionType.badCertificate:
         return const AppException(AppErrorKind.network, '证书校验失败');
       case DioExceptionType.unknown:
@@ -66,6 +68,13 @@ class AppException implements Exception {
       return AppException(
         AppErrorKind.notFound,
         serverMessage ?? '资源不存在',
+        statusCode: status,
+      );
+    }
+    if (status == 401) {
+      return AppException(
+        AppErrorKind.unauthorized,
+        serverMessage ?? '登录状态过期了，重新登录一下。',
         statusCode: status,
       );
     }
@@ -92,4 +101,24 @@ class AppException implements Exception {
 
   @override
   String toString() => 'AppException($kind, $message)';
+}
+
+/// 后端错误体是 `{ "error": { "code": "...", "message": "..." } }`；
+/// 万一某层包装成了别的东西，也尽力把 message 找出来。
+String? _serverMessage(dynamic data) {
+  if (data is! Map) {
+    return null;
+  }
+  final error = data['error'];
+  if (error is Map) {
+    final message = error['message'];
+    if (message is String && message.isNotEmpty) {
+      return message;
+    }
+    return null;
+  }
+  if (error is String && error.isNotEmpty) {
+    return error;
+  }
+  return null;
 }

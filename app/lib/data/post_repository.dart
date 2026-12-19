@@ -1,12 +1,14 @@
 import 'dart:convert';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 
 import '../models/post.dart';
 import 'app_exception.dart';
 
-/// 数据层对外只暴露这一个接口，UI 与状态层都依赖它而不是 Dio / rootBundle。
+/// 文章数据层对外只暴露这一个接口，UI 与状态层都依赖它而不是资源路径。
+///
+/// 文章不走网络：Flutter 端读的是构建期从 web 仓库 content/posts 生成的
+/// `assets/posts.json`，离线也能完整展示（登录与评论才需要网络）。
 abstract interface class PostRepository {
   Future<PostPage> fetchPosts({
     int page = 1,
@@ -14,26 +16,16 @@ abstract interface class PostRepository {
     String? category,
     String? tag,
     String keyword = '',
-    CancelToken? cancelToken,
   });
 
   /// 标签 + 文章数，给文章页的标签筛选用。
   Future<List<TagCount>> tags();
 
-  Future<Post> fetchPost(int id, {CancelToken? cancelToken});
-
-  /// 返回点赞后的最新计数。
-  Future<int> like(int id);
-
-  /// 当前是否处于「后端不可达、走本地兜底数据」状态。
-  bool get isOffline;
+  Future<Post> fetchPost(String slug);
 }
 
-/// 本地兜底仓库：读打包进 App 的 `assets/posts.json`。
-///
-/// 这是「现场演示必须离线能跑」的落点——后端没开、网络断了，
-/// 演示仍然完整，只是顶部会出现一条「离线数据」提示。
-class LocalPostRepository {
+/// 读打包进 App 的 `assets/posts.json`。
+class LocalPostRepository implements PostRepository {
   LocalPostRepository({Future<String> Function()? loadAsset})
     : _loadAsset =
           loadAsset ?? (() => rootBundle.loadString('assets/posts.json'));
@@ -48,22 +40,34 @@ class LocalPostRepository {
       return cached;
     }
     final raw = await _loadAsset();
-    final decoded = jsonDecode(raw);
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      throw const AppException(AppErrorKind.decode, '本地文章数据不是合法的 JSON');
+    }
     if (decoded is! Map<String, dynamic>) {
-      throw const AppException(AppErrorKind.decode, '本地兜底数据格式不正确');
+      throw const AppException(AppErrorKind.decode, '本地文章数据格式不正确');
     }
     final posts = decoded['posts'];
     if (posts is! List) {
-      throw const AppException(AppErrorKind.decode, '本地兜底数据缺少 posts');
+      throw const AppException(AppErrorKind.decode, '本地文章数据缺少 posts');
     }
-    final parsed = posts
-        .whereType<Map<String, dynamic>>()
-        .map(Post.fromJson)
-        .toList(growable: false);
+    final List<Post> parsed;
+    try {
+      parsed = posts
+          .whereType<Map<String, dynamic>>()
+          .map(Post.fromJson)
+          .toList(growable: false)
+        ..sort((a, b) => b.publishedAt.compareTo(a.publishedAt));
+    } on FormatException catch (e) {
+      throw AppException(AppErrorKind.decode, '本地文章数据格式不正确：${e.message}');
+    }
     _cache = parsed;
     return parsed;
   }
 
+  @override
   Future<PostPage> fetchPosts({
     int page = 1,
     int pageSize = 8,
@@ -104,24 +108,25 @@ class LocalPostRepository {
       page: page,
       pageSize: pageSize,
       hasMore: start + items.length < filtered.length,
-      totalPages: filtered.isEmpty ? 1 : (filtered.length + pageSize - 1) ~/ pageSize,
-      offline: true,
+      totalPages: filtered.isEmpty
+          ? 1
+          : (filtered.length + pageSize - 1) ~/ pageSize,
     );
   }
 
-  Future<Post> fetchPost(int id) async {
+  @override
+  Future<Post> fetchPost(String slug) async {
     final all = await _all();
     for (final post in all) {
-      if (post.id == id) {
+      if (post.slug == slug) {
         return post;
       }
     }
-    throw AppException(AppErrorKind.notFound, '本地数据里没有 id=$id 的文章');
+    throw AppException(AppErrorKind.notFound, '本地数据里没有 slug=$slug 的文章');
   }
 
-  Future<int> like(int id) async => 0;
-
-  /// 本地兜底时标签现算，保证断网也能按标签筛。
+  /// 标签现算，保证断网也能按标签筛。
+  @override
   Future<List<TagCount>> tags() async {
     final all = await _all();
     final counts = <String, int>{};
@@ -135,132 +140,5 @@ class LocalPostRepository {
         .toList()
       ..sort((a, b) => b.postCount.compareTo(a.postCount));
     return list;
-  }
-}
-
-/// 真实仓库：先打后端，失败则回落到 [LocalPostRepository]。
-///
-/// 回落规则是这一层的核心契约：
-/// - 已取消的请求 → 原样抛出，绝不回落（否则快速切分类会闪出离线数据）；
-/// - 404 → 原样抛出（文章真的没了，用兜底数据掩盖是错的）；
-/// - 其余错误 → 切离线并用本地数据顶上，同时记住 `isOffline`。
-class PostRepositoryImpl implements PostRepository {
-  PostRepositoryImpl({
-    required this.dio,
-    required this.local,
-    this.apiPath = '/api/posts',
-  });
-
-  final Dio dio;
-  final LocalPostRepository local;
-  final String apiPath;
-
-  bool _offline = false;
-
-  @override
-  bool get isOffline => _offline;
-
-  bool _canFallback(AppException error, CancelToken? cancelToken) {
-    if (cancelToken?.isCancelled ?? false) {
-      return false;
-    }
-    return error.kind != AppErrorKind.cancelled &&
-        error.kind != AppErrorKind.notFound;
-  }
-
-  @override
-  Future<PostPage> fetchPosts({
-    int page = 1,
-    int pageSize = 8,
-    String? category,
-    String? tag,
-    String keyword = '',
-    CancelToken? cancelToken,
-  }) async {
-    try {
-      final response = await dio.get<dynamic>(
-        apiPath,
-        queryParameters: <String, dynamic>{
-          'page': page,
-          'pageSize': pageSize,
-          if (category != null && category.isNotEmpty) 'category': category,
-          if (tag != null && tag.isNotEmpty) 'tag': tag,
-          if (keyword.trim().isNotEmpty) 'keyword': keyword.trim(),
-        },
-        cancelToken: cancelToken,
-      );
-      final data = response.data;
-      if (data is! Map<String, dynamic>) {
-        throw const AppException(AppErrorKind.decode, '响应不是 JSON 对象');
-      }
-      _offline = false;
-      return PostPage.fromJson(data);
-    } on DioException catch (e) {
-      final error = AppException.fromDio(e);
-      if (!_canFallback(error, cancelToken)) {
-        throw error;
-      }
-      _offline = true;
-      return local.fetchPosts(
-        page: page,
-        pageSize: pageSize,
-        category: category,
-        tag: tag,
-        keyword: keyword,
-      );
-    } on FormatException {
-      _offline = true;
-      return local.fetchPosts(
-        page: page,
-        pageSize: pageSize,
-        category: category,
-        tag: tag,
-        keyword: keyword,
-      );
-    }
-  }
-
-  @override
-  Future<Post> fetchPost(int id, {CancelToken? cancelToken}) async {
-    try {
-      final response = await dio.get<dynamic>(
-        '$apiPath/$id',
-        cancelToken: cancelToken,
-      );
-      final data = response.data;
-      if (data is! Map<String, dynamic>) {
-        throw const AppException(AppErrorKind.decode, '响应不是 JSON 对象');
-      }
-      _offline = false;
-      return Post.fromJson(data);
-    } on DioException catch (e) {
-      final error = AppException.fromDio(e);
-      if (!_canFallback(error, cancelToken)) {
-        throw error;
-      }
-      _offline = true;
-      return local.fetchPost(id);
-    } on FormatException {
-      _offline = true;
-      return local.fetchPost(id);
-    }
-  }
-
-  @override
-  Future<List<TagCount>> tags() async => local.tags();
-
-  @override
-  Future<int> like(int id) async {
-    try {
-      final response = await dio.post<dynamic>('$apiPath/$id/like');
-      final data = response.data;
-      if (data is Map<String, dynamic> && data['likeCount'] is int) {
-        _offline = false;
-        return data['likeCount'] as int;
-      }
-      throw const AppException(AppErrorKind.decode, '点赞响应缺少 likeCount');
-    } on DioException catch (e) {
-      throw AppException.fromDio(e);
-    }
   }
 }

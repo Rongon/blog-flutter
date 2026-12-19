@@ -1,4 +1,4 @@
-package com.example.blog_demo
+package com.rongon.blog
 
 import io.flutter.embedding.android.FlutterActivity
 

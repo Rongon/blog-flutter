@@ -5,7 +5,7 @@
 library;
 
 const String siteTitle = '技术博客';
-const String siteSubtitle = 'FLUTTER · FLASK · SQL SERVER 演示';
+const String siteSubtitle = 'FLUTTER · VUE 3 · EXPRESS · POSTGRESQL';
 
 const String heroTitle = '我做大前端，也在做 AI 相关的东西。';
 const String heroSubtitle = '这个站点本身就是一个可测量的实验品——同一份内容，优化前和优化后各部署一版，数字都摆在明面上。';
@@ -102,7 +102,7 @@ const List<AboutSection> aboutSections = <AboutSection>[
     paragraphs: <String>[],
     bullets: <String>[
       '文章是 Markdown，放在仓库里，构建的时候编译成 HTML，浏览器不做这一步',
-      '登录和评论走云服务，数据层抽成了适配器，换服务商只改一个文件',
+      '登录走 GitHub OAuth，评论存在自己的 PostgreSQL 里，Flutter 与 Web 共用一套 /api 接口',
       '性能优化是逐项实测的，站内保留了两个版本，随时可以对照',
     ],
   ),
