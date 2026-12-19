@@ -1,7 +1,7 @@
 # 博客 Android App（Flutter）
 
 同一个后端的第二个前端：文章来自 `Program2026/content/posts` 同一份 Markdown，
-登录/评论走 `https://www.nognor.com/api`（EdgeOne Functions + PostgreSQL）。
+登录/评论走 `https://www.nognor.com/api`（EdgeOne Functions + Supabase 托管的 PostgreSQL，经 postgrest-js 走 Data API）。
 旧 Flask + SQL Server 版本保留在 `_legacy_flask/`（不编译、不删）。
 
 ## 目录
